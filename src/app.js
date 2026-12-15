@@ -374,15 +374,11 @@
   }
 
   function renderMultiplayer() {
-    let configStatus = "Online rooms require a Firebase project. Add your web app configuration here and publish the included Firestore rules.";
-    let statusType = "";
-    if (CaseEngine && window.FirebaseRooms.configured()) {
-      configStatus = "Firebase settings are saved in this browser. Anonymous sign-in must be enabled in your project to create or join rooms.";
-      statusType = "success";
-    }
+    const configStatus = "Multiplayer uses the self-hosted Node server. Start it with node server.js, then open the game from that server's address.";
+    const statusType = "";
     const mp = save.multiplayer;
     const room = mp.room;
-    const identity = window.FirebaseRooms.getPlayerId();
+    const identity = window.SelfHostedRooms.getPlayerId();
     const isHost = Boolean(room && identity && room.host_id === identity);
     let roomContent = "";
     if (room) {
@@ -391,7 +387,7 @@
       roomContent = `<section class="section-spacer panel"><div class="panel-head"><div><h2>Room ${esc(room.code)}</h2><span class="panel-kicker">${esc(room.mode.toUpperCase())} · ${esc(room.status.toUpperCase())}</span></div><button class="button quiet" data-action="leave-room">Leave room</button></div><div class="panel-body">
         <div class="overview-grid">
           <div><h3>${esc(c ? c.title : "Waiting for host")}</h3><p class="case-story">${esc(c ? c.story[0] : "Your host is preparing the mystery.")}</p><p class="notes-help" style="margin-top:10px">${c ? esc(c.location) + " · " + c.suspects.length + " suspects · " + c.clues.length + " clues" : ""}</p></div>
-          <div><div class="panel-kicker" style="margin-bottom:8px">DETECTIVES IN ROOM</div><div class="room-players">${players.map((player) => `<div class="player-row"><span class="avatar">${esc(initials(player.display_name))}</span>${esc(player.display_name)}<small>${player.user_id === room.host_id ? "HOST" : player.accusation ? "SUBMITTED" : "INVESTIGATING"}</small></div>`).join("") || '<span class="notes-help">No players yet.</span>'}</div></div>
+          <div><div class="panel-kicker" style="margin-bottom:8px">DETECTIVES IN ROOM</div><div class="room-players">${players.map((player) => `<div class="player-row"><span class="avatar">${esc(initials(player.display_name))}</span>${esc(player.display_name)}<small>${player.user_id === room.host_id ? "HOST" : player.has_submitted || player.accusation ? "SUBMITTED" : "INVESTIGATING"}</small></div>`).join("") || '<span class="notes-help">No players yet.</span>'}</div></div>
         </div>
         ${room.status === "lobby" ? multiplayerStatus(isHost ? "You are the host. Start the case when everyone has joined." : "Waiting for the host to start the case.", "success") : ""}
         ${room.status === "playing" && c ? renderRemoteCase(c, players, identity, isHost) : ""}
@@ -412,13 +408,8 @@
           <button class="button" data-action="join-room" style="margin-top:12px">Join room</button>
         </article>
       </section>
-      <details class="section-spacer panel"><summary class="panel-head" style="cursor:pointer"><h3 style="margin:0">Firebase configuration & setup</h3><span class="panel-kicker">ONE-TIME SETUP</span></summary>
-        <div class="panel-body"><p class="notes-help">Create a Firebase project and web app. Enable Anonymous sign-in in Authentication, create a Firestore database, then publish the included <code>firestore.rules</code>. Paste the web app configuration below. The private answer key is never sent to other room members.</p>
-          <label class="field-label" for="fb-api-key">API key</label><input class="field" id="fb-api-key" autocomplete="off" placeholder="Firebase web API key" value="${esc((window.FirebaseRooms.readConfig() || {}).apiKey || "")}">
-          <label class="field-label" for="fb-auth-domain" style="margin-top:11px">Auth domain</label><input class="field" id="fb-auth-domain" placeholder="your-project.firebaseapp.com" value="${esc((window.FirebaseRooms.readConfig() || {}).authDomain || "")}">
-          <label class="field-label" for="fb-project-id" style="margin-top:11px">Project ID</label><input class="field" id="fb-project-id" placeholder="your-project-id" value="${esc((window.FirebaseRooms.readConfig() || {}).projectId || "")}">
-          <label class="field-label" for="fb-app-id" style="margin-top:11px">App ID</label><input class="field" id="fb-app-id" placeholder="1:123456789:web:abcdef" value="${esc((window.FirebaseRooms.readConfig() || {}).appId || "")}">
-          <button class="button" data-action="save-firebase" style="margin-top:12px">Save configuration</button>
+      <details class="section-spacer panel"><summary class="panel-head" style="cursor:pointer"><h3 style="margin:0">Run your multiplayer server</h3><span class="panel-kicker">SELF-HOSTED</span></summary>
+        <div class="panel-body"><p class="notes-help">Install Node.js, run <code>node server.js</code> from the project folder, and open the printed address. Share that same address with players. For online play outside your local network, host this server on an internet-accessible machine and use HTTPS. Room data is kept in server memory and is cleared when the server restarts.</p>
         </div>
       </details>
       ${roomContent}`;
@@ -461,7 +452,7 @@
       <p><b>Connect.</b> Pin evidence to the board and record the relationships you believe matter. Keep private notes and request hints if you need a nudge.</p>
       <p><b>Accuse.</b> Name a suspect, cite collected evidence, and explain your reasoning. Your score rewards correct deductions, primary clues, evidence connections, and detailed explanations; hints reduce it.</p>
       <p><b>Replay.</b> Cases use procedural templates and randomized, internally consistent culprit-first clues. Daily mysteries are date-seeded. Saves are stored in this browser.</p>
-      <p><b>Multiplayer.</b> Online rooms require your own Firebase project and the supplied Firestore rules. Room members receive public case evidence only; the host keeps the answer key until reveal.</p>
+      <p><b>Multiplayer.</b> Run the included Node server and share its address with your detectives. Room members receive public case evidence only; the host keeps the answer key until reveal.</p>
       <button class="button primary" type="button" data-action="close-modal">Back to the case</button>`;
     modal.showModal();
   }
@@ -558,31 +549,31 @@
     notify("Evidence connection added to your board.");
   }
 
+  function watchRoom(code) {
+    if (remoteUnsubscribe) remoteUnsubscribe();
+    remoteUnsubscribe = window.SelfHostedRooms.subscribe(code, async () => {
+      try {
+        save.multiplayer.room = await window.SelfHostedRooms.getRoom(code);
+        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(code);
+        persist();
+        if (activeView === "multiplayer") render();
+      } catch (error) { console.error("Could not refresh multiplayer room.", error); }
+    }, (error) => {
+      console.error("Could not listen for multiplayer updates.", error);
+      notify(error.message || "Multiplayer connection failed.");
+    });
+  }
+
   async function loadRoom(code, name) {
     if (remoteUnsubscribe) remoteUnsubscribe();
-    const room = await window.FirebaseRooms.joinRoom(code, name);
+    const room = await window.SelfHostedRooms.joinRoom(code, name);
     save.multiplayer.room = room;
     save.multiplayer.code = room.code;
     save.multiplayer.hostId = room.host_id;
     save.multiplayer.mode = room.mode;
-    save.multiplayer.players = await window.FirebaseRooms.listPlayers(room.code);
+    save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
     persist();
-    remoteUnsubscribe = window.FirebaseRooms.subscribe(room.code, async () => {
-      try {
-        const updated = await window.FirebaseRooms.getRoom(room.code);
-        if (updated.host_id === window.FirebaseRooms.getPlayerId() && updated.status === "playing") {
-          save.multiplayer.room = updated;
-          save.multiplayer.players = await window.FirebaseRooms.listPlayers(room.code);
-          persist();
-          if (activeView === "multiplayer") render();
-        } else {
-          save.multiplayer.room = updated;
-          save.multiplayer.players = await window.FirebaseRooms.listPlayers(room.code);
-          persist();
-          if (activeView === "multiplayer") render();
-        }
-      } catch (error) { console.error("Could not refresh multiplayer room.", error); }
-    }, (error) => { console.error("Could not listen for multiplayer updates.", error); notify(error.message || "Multiplayer connection failed."); });
+    watchRoom(room.code);
     render();
     notify("Joined room " + room.code + ".");
   }
@@ -662,23 +653,16 @@
         const name = document.getElementById("mp-name").value.trim() || "Detective";
         const mode = document.getElementById("mp-mode").value;
         const hostCase = CaseEngine.makeCase({ difficulty: "Intermediate" });
-        const room = await window.FirebaseRooms.createRoom(CaseEngine.publicCase(hostCase), mode, name);
+        const room = await window.SelfHostedRooms.createRoom(CaseEngine.publicCase(hostCase), mode, name);
         save.profile.name = name;
         save.multiplayer.hostCase = hostCase;
         save.multiplayer.room = room;
         save.multiplayer.hostId = room.host_id;
         save.multiplayer.code = room.code;
         save.multiplayer.mode = room.mode;
-        save.multiplayer.players = await window.FirebaseRooms.listPlayers(room.code);
+        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
         persist();
-        remoteUnsubscribe = window.FirebaseRooms.subscribe(room.code, async () => {
-          try {
-            save.multiplayer.room = await window.FirebaseRooms.getRoom(room.code);
-            save.multiplayer.players = await window.FirebaseRooms.listPlayers(room.code);
-            persist();
-            if (activeView === "multiplayer") render();
-          } catch (error) { console.error("Could not refresh hosted room.", error); }
-        }, (error) => { console.error("Could not listen for multiplayer updates.", error); notify(error.message || "Multiplayer connection failed."); });
+        watchRoom(room.code);
         render();
         notify("Room created. Share code " + room.code + " with your detectives.");
       } catch (error) { console.error("Could not create multiplayer room.", error); notify(error.message || "Could not create room."); }
@@ -688,18 +672,6 @@
       if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) return notify("Enter a valid six-character room code.");
       try { await loadRoom(code, document.getElementById("mp-name").value.trim() || save.profile.name); }
       catch (error) { console.error("Could not join multiplayer room.", error); notify(error.message || "Could not join room."); }
-    }
-    if (action === "save-firebase") {
-      try {
-        window.FirebaseRooms.saveConfig(
-          document.getElementById("fb-api-key").value,
-          document.getElementById("fb-auth-domain").value,
-          document.getElementById("fb-project-id").value,
-          document.getElementById("fb-app-id").value
-        );
-        render();
-        notify("Firebase settings saved on this browser.");
-      } catch (error) { notify(error.message); }
     }
     if (action === "leave-room") {
       if (remoteUnsubscribe) remoteUnsubscribe();
@@ -714,9 +686,9 @@
     }
     if (action === "start-room") {
       try {
-        const room = await window.FirebaseRooms.updateRoom(save.multiplayer.code, { status: "playing" });
+        const room = await window.SelfHostedRooms.updateRoom(save.multiplayer.code, { status: "playing" });
         save.multiplayer.room = room;
-        save.multiplayer.players = await window.FirebaseRooms.listPlayers(room.code);
+        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
         persist();
         render();
         notify("Investigation started.");
@@ -725,9 +697,9 @@
     if (action === "finish-room") {
       try {
         if (!save.multiplayer.hostCase) throw new Error("The host answer key is not available in this browser. The room cannot be scored safely.");
-        const players = await window.FirebaseRooms.listPlayers(save.multiplayer.code);
+        const players = await window.SelfHostedRooms.listPlayers(save.multiplayer.code);
         const finalReport = scoreMultiplayer(save.multiplayer.hostCase, players, save.multiplayer.mode);
-        const room = await window.FirebaseRooms.updateRoom(save.multiplayer.code, { status: "finished", final_report: finalReport });
+        const room = await window.SelfHostedRooms.updateRoom(save.multiplayer.code, { status: "finished", final_report: finalReport });
         save.multiplayer.room = room;
         save.multiplayer.players = players;
         persist();
@@ -780,9 +752,9 @@
         hintsUsed: 0
       };
       if (!accusation.accusedId) return notify("Select a suspect before submitting.");
-      window.FirebaseRooms.submitAccusation(save.multiplayer.code, accusation).then(() => {
+      window.SelfHostedRooms.submitAccusation(save.multiplayer.code, accusation).then(() => {
         notify("Your private accusation was submitted.");
-        return window.FirebaseRooms.listPlayers(save.multiplayer.code);
+        return window.SelfHostedRooms.listPlayers(save.multiplayer.code);
       }).then((players) => { save.multiplayer.players = players; persist(); render(); })
         .catch((error) => { console.error("Could not submit accusation.", error); notify(error.message || "Could not submit accusation."); });
     }
@@ -830,4 +802,27 @@
   updateProfile();
   persist();
   render();
+  if (save.multiplayer.code) {
+    (async () => {
+      try {
+        const room = await window.SelfHostedRooms.joinRoom(save.multiplayer.code, save.profile.name);
+        save.multiplayer.room = room;
+        save.multiplayer.hostId = room.host_id;
+        save.multiplayer.mode = room.mode;
+        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
+        persist();
+        watchRoom(room.code);
+        if (activeView === "multiplayer") render();
+      } catch (error) {
+        console.error("Could not restore multiplayer room.", error);
+        save.multiplayer.room = null;
+        save.multiplayer.code = "";
+        save.multiplayer.hostId = "";
+        save.multiplayer.hostCase = null;
+        save.multiplayer.players = [];
+        persist();
+        notify("Your previous multiplayer room is no longer available. Create or join another room.");
+      }
+    })();
+  }
 })();
