@@ -7,7 +7,7 @@
   const modalContent = document.getElementById("modal-content");
   const sectionTitles = {
     case: "ACTIVE CASE", evidence: "EVIDENCE BOARD", suspects: "SUSPECTS",
-    notebook: "DETECTIVE'S NOTES", records: "CASE RECORDS", multiplayer: "MULTIPLAYER"
+    notebook: "DETECTIVE'S NOTES", records: "CASE RECORDS"
   };
   const defaultSave = {
     version: 1,
@@ -16,12 +16,11 @@
     achievements: [],
     history: [],
     currentCase: null,
-    dailyCase: null,
-    multiplayer: { code: "", hostId: "", hostCase: null, mode: "cooperative", room: null, players: [] }
+    dailyCase: null
   };
   let save = loadSave();
+  clearLegacyMultiplayerData();
   let activeView = "case";
-  let remoteUnsubscribe = null;
   let toastTimer = null;
 
   function cloneSave(value) {
@@ -35,15 +34,26 @@
       if (!raw) return cloneSave(defaultSave);
       const parsed = JSON.parse(raw);
       if (!parsed || typeof parsed !== "object" || parsed.version !== 1) return cloneSave(defaultSave);
-      return Object.assign(cloneSave(defaultSave), parsed, {
+      const restored = Object.assign(cloneSave(defaultSave), parsed, {
         profile: Object.assign({}, defaultSave.profile, parsed.profile || {}),
-        stats: Object.assign({}, defaultSave.stats, parsed.stats || {}),
-        multiplayer: Object.assign({}, defaultSave.multiplayer, parsed.multiplayer || {})
+        stats: Object.assign({}, defaultSave.stats, parsed.stats || {})
       });
+      delete restored.multiplayer;
+      return restored;
     } catch (error) {
       console.error("Could not load saved detective progress.", error);
       return cloneSave(defaultSave);
     }
+  }
+
+  function clearLegacyMultiplayerData() {
+    [
+      "caseClosedSelfHostedSession", "caseClosedFirebaseConfig", "caseClosedFirebasePlayerId",
+      "caseClosedSupabaseConfig", "caseClosedPlayerId"
+    ].forEach((key) => {
+      try { localStorage.removeItem(key); }
+      catch (error) { console.error("Could not clear obsolete multiplayer data.", error); }
+    });
   }
 
   function persist() {
@@ -167,8 +177,7 @@
       evidence: renderEvidence,
       suspects: renderSuspects,
       notebook: renderNotebook,
-      records: renderRecords,
-      multiplayer: renderMultiplayer
+      records: renderRecords
     }[activeView] || renderCase)();
     content.classList.remove("hidden");
   }
@@ -369,75 +378,6 @@
       </div></section>`;
   }
 
-  function multiplayerStatus(message, type) {
-    return `<div class="connection-status ${type || ""}" role="status">${esc(message)}</div>`;
-  }
-
-  function renderMultiplayer() {
-    const configStatus = "Multiplayer uses the self-hosted Node server. Start it with node server.js, then open the game from that server's address.";
-    const statusType = "";
-    const mp = save.multiplayer;
-    const room = mp.room;
-    const identity = window.SelfHostedRooms.getPlayerId();
-    const isHost = Boolean(room && identity && room.host_id === identity);
-    let roomContent = "";
-    if (room) {
-      const c = room.public_case;
-      const players = mp.players || [];
-      roomContent = `<section class="section-spacer panel"><div class="panel-head"><div><h2>Room ${esc(room.code)}</h2><span class="panel-kicker">${esc(room.mode.toUpperCase())} · ${esc(room.status.toUpperCase())}</span></div><button class="button quiet" data-action="leave-room">Leave room</button></div><div class="panel-body">
-        <div class="overview-grid">
-          <div><h3>${esc(c ? c.title : "Waiting for host")}</h3><p class="case-story">${esc(c ? c.story[0] : "Your host is preparing the mystery.")}</p><p class="notes-help" style="margin-top:10px">${c ? esc(c.location) + " · " + c.suspects.length + " suspects · " + c.clues.length + " clues" : ""}</p></div>
-          <div><div class="panel-kicker" style="margin-bottom:8px">DETECTIVES IN ROOM</div><div class="room-players">${players.map((player) => `<div class="player-row"><span class="avatar">${esc(initials(player.display_name))}</span>${esc(player.display_name)}<small>${player.user_id === room.host_id ? "HOST" : player.has_submitted || player.accusation ? "SUBMITTED" : "INVESTIGATING"}</small></div>`).join("") || '<span class="notes-help">No players yet.</span>'}</div></div>
-        </div>
-        ${room.status === "lobby" ? multiplayerStatus(isHost ? "You are the host. Start the case when everyone has joined." : "Waiting for the host to start the case.", "success") : ""}
-        ${room.status === "playing" && c ? renderRemoteCase(c, players, identity, isHost) : ""}
-        ${room.status === "finished" && room.final_report ? renderMultiplayerReport(room.final_report) : ""}
-        <div class="button-row" style="margin-top:14px">${isHost && room.status === "lobby" ? '<button class="button primary" data-action="start-room">Start investigation</button>' : ""}${isHost && room.status === "playing" ? '<button class="button primary" data-action="finish-room">Close case & reveal results</button>' : ""}</div>
-      </div></section>`;
-    }
-    return `<div class="page-head"><div><div class="eyebrow">CO-OP / COMPETITIVE</div><h1>Multiplayer bureau</h1><p class="intro-line">Create a private room or join with a code. Everyone sees the same case; each detective's accusation stays private until the host closes the file.</p></div></div>
-      ${multiplayerStatus(configStatus, statusType)}
-      <section class="section-spacer mode-grid">
-        <article class="mode-card"><h3>Start a private room</h3><p>Create a case and invite friends with a six-character room code. The host controls when the investigation begins and ends.</p>
-          <label class="field-label" for="mp-name">Detective name</label><input id="mp-name" class="field" maxlength="24" value="${esc(save.profile.name)}">
-          <label class="field-label" for="mp-mode" style="margin-top:11px">Game mode</label><select id="mp-mode" class="field"><option value="cooperative" ${mp.mode === "cooperative" ? "selected" : ""}>Cooperative</option><option value="competitive" ${mp.mode === "competitive" ? "selected" : ""}>Competitive</option></select>
-          <button class="button primary" data-action="create-room" style="margin-top:12px">Create room</button>
-        </article>
-        <article class="mode-card"><h3>Join a room</h3><p>Enter the code shared by your host. You will investigate the active case and submit your own conclusion.</p>
-          <label class="field-label" for="join-code">Room code</label><input id="join-code" class="field" maxlength="6" placeholder="e.g. 7K2MNP" value="${esc(mp.code && !room ? mp.code : "")}" style="text-transform:uppercase">
-          <button class="button" data-action="join-room" style="margin-top:12px">Join room</button>
-        </article>
-      </section>
-      <details class="section-spacer panel"><summary class="panel-head" style="cursor:pointer"><h3 style="margin:0">Run your multiplayer server</h3><span class="panel-kicker">SELF-HOSTED</span></summary>
-        <div class="panel-body"><p class="notes-help">Install Node.js, run <code>node server.js</code> from the project folder, and open the printed address. Share that same address with players. For online play outside your local network, host this server on an internet-accessible machine and use HTTPS. Room data is kept in server memory and is cleared when the server restarts.</p>
-        </div>
-      </details>
-      ${roomContent}`;
-  }
-
-  function renderRemoteCase(c, players, identity, isHost) {
-    const own = players.find((player) => player.user_id === identity);
-    if (own && own.accusation) return `<div class="connection-status success">Your accusation has been submitted. Continue discussing the case; the host will reveal results when the group is ready.</div>`;
-    return `<div class="section-spacer"><div class="eyebrow">SHARED INVESTIGATION</div><h2>${esc(c.title)}</h2><p class="case-story">${c.story.map(esc).join(" ")}</p>
-      <div class="overview-grid"><div class="panel"><div class="panel-head"><h3>Shared evidence</h3><span class="panel-kicker">${c.clues.length} CLUES</span></div><div class="panel-body"><div class="evidence-grid" style="grid-template-columns:repeat(2,minmax(0,1fr))">${c.clues.map((clue) => `<article class="evidence-card collected"><div class="evidence-type">${esc(clue.type)}</div><h3>${esc(clue.title)}</h3><p>${esc(clue.detail)}</p><div class="evidence-footer">${esc(clue.location)}</div></article>`).join("")}</div></div></div>
-      <div class="panel"><div class="panel-head"><h3>Shared suspects</h3></div><div class="panel-body">${c.suspects.map((suspect) => `<div class="player-row" style="margin-bottom:7px"><span class="suspect-avatar">${esc(initials(suspect.name))}</span><span><b>${esc(suspect.name)}</b><br><small>${esc(suspect.role)} · ${esc(suspect.alibi)}</small></span></div>`).join("")}</div></div></div>
-      <form id="mp-accusation" class="accusation-box" style="margin-top:15px"><h3>Submit your private accusation</h3>
-        <div class="field-group"><label class="field-label" for="mp-accused">Who is responsible?</label><select class="field" id="mp-accused" name="accused" required><option value="">Select a suspect</option>${c.suspects.map((suspect) => `<option value="${esc(suspect.id)}">${esc(suspect.name)}</option>`).join("")}</select></div>
-        <div class="field-group"><span class="field-label">Evidence supporting your conclusion</span><div class="evidence-checks">${c.clues.map((clue) => `<label class="evidence-check"><input type="checkbox" name="evidence" value="${esc(clue.id)}"><span>${esc(clue.title)}</span></label>`).join("")}</div></div>
-        <div class="field-group"><label class="field-label" for="mp-reasoning">Your reasoning</label><textarea class="field" id="mp-reasoning" name="reasoning" minlength="12" required placeholder="Explain how the evidence connects..."></textarea></div>
-        <button class="button primary" type="submit">Submit accusation</button>
-      </form>
-      ${isHost ? multiplayerStatus("Host: close the case when all detectives have submitted, or whenever you are ready to reveal the answer.", "") : ""}</div>`;
-  }
-
-  function renderMultiplayerReport(report) {
-    const teamSummary = report.mode === "cooperative"
-      ? `<div class="connection-status ${report.teamSolved ? "success" : "error"}">Team result: ${report.teamSolved ? "the group identified the culprit" : "the group did not identify the culprit"} · shared score ${report.teamScore} points.</div>`
-      : "";
-    return `<div class="section-spacer"><div class="eyebrow">FINAL FINDING</div><h2>${esc(report.culpritName)} was responsible.</h2><p class="case-story">${esc(report.explanation)}</p>${teamSummary}
-      <div class="panel section-spacer"><div class="panel-head"><h3>Detective leaderboard</h3><span class="panel-kicker">ROOM RESULTS</span></div>${report.results.slice().sort((a, b) => b.score - a.score).map((result, index) => `<div class="record-row"><div><b>${index + 1}. ${esc(result.displayName)}</b><small>${result.correct ? "Correct accusation" : "Incorrect accusation"} · ${result.evidenceCount} evidence cited</small></div><span class="record-score">${result.score} PTS</span></div>`).join("") || '<div class="panel-body"><p class="notes-help">No accusations were submitted before the case closed.</p></div>'}</div></div>`;
-  }
-
   function openNewCaseModal() {
     modalContent.innerHTML = `<div class="eyebrow">NEW INVESTIGATION</div><h2>Open a case file</h2><p>Choose your challenge and case category. The culprit and solution are established before clues are generated.</p>
       <label class="field-label" for="new-difficulty">Difficulty</label><select class="field" id="new-difficulty"><option>Beginner</option><option selected>Intermediate</option><option>Expert</option><option>Master Detective</option></select>
@@ -452,7 +392,6 @@
       <p><b>Connect.</b> Pin evidence to the board and record the relationships you believe matter. Keep private notes and request hints if you need a nudge.</p>
       <p><b>Accuse.</b> Name a suspect, cite collected evidence, and explain your reasoning. Your score rewards correct deductions, primary clues, evidence connections, and detailed explanations; hints reduce it.</p>
       <p><b>Replay.</b> Cases use procedural templates and randomized, internally consistent culprit-first clues. Daily mysteries are date-seeded. Saves are stored in this browser.</p>
-      <p><b>Multiplayer.</b> Run the included Node server and share its address with your detectives. Room members receive public case evidence only; the host keeps the answer key until reveal.</p>
       <button class="button primary" type="button" data-action="close-modal">Back to the case</button>`;
     modal.showModal();
   }
@@ -549,64 +488,6 @@
     notify("Evidence connection added to your board.");
   }
 
-  function watchRoom(code) {
-    if (remoteUnsubscribe) remoteUnsubscribe();
-    remoteUnsubscribe = window.SelfHostedRooms.subscribe(code, async () => {
-      try {
-        save.multiplayer.room = await window.SelfHostedRooms.getRoom(code);
-        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(code);
-        persist();
-        if (activeView === "multiplayer") render();
-      } catch (error) { console.error("Could not refresh multiplayer room.", error); }
-    }, (error) => {
-      console.error("Could not listen for multiplayer updates.", error);
-      notify(error.message || "Multiplayer connection failed.");
-    });
-  }
-
-  async function loadRoom(code, name) {
-    if (remoteUnsubscribe) remoteUnsubscribe();
-    const room = await window.SelfHostedRooms.joinRoom(code, name);
-    save.multiplayer.room = room;
-    save.multiplayer.code = room.code;
-    save.multiplayer.hostId = room.host_id;
-    save.multiplayer.mode = room.mode;
-    save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
-    persist();
-    watchRoom(room.code);
-    render();
-    notify("Joined room " + room.code + ".");
-  }
-
-  function scoreMultiplayer(hostCase, players, mode) {
-    const results = players.filter((player) => player.accusation).map((player) => {
-      const accusation = player.accusation;
-      const evidenceIds = accusation.evidenceIds || [];
-      const correct = accusation.accusedId === hostCase.solution.culpritId;
-      const core = hostCase.solution.coreClueIds.filter((id) => evidenceIds.includes(id)).length;
-      const reasoningBonus = String(accusation.reasoning || "").trim().length >= 35 ? 10 : 0;
-      const base = correct ? 50 + core * 8 + reasoningBonus : 0;
-      const score = Math.min(100, Math.max(0, Math.round((base - (accusation.hintsUsed || 0) * 8) * CaseEngine.difficulties[hostCase.difficulty].multiplier)));
-      return {
-        userId: player.user_id, displayName: player.display_name, correct, score, evidenceCount: evidenceIds.length,
-        accusedName: (hostCase.suspects.find((suspect) => suspect.id === accusation.accusedId) || {}).name || "Unknown"
-      };
-    });
-    const report = { culpritName: hostCase.solution.culpritName, explanation: hostCase.solution.explanation, results, mode };
-    if (mode === "cooperative") {
-      const evidenceIds = Array.from(new Set(players.flatMap((player) => player.accusation ? player.accusation.evidenceIds || [] : [])));
-      const teamSolved = results.some((result) => result.correct);
-      const teamCore = hostCase.solution.coreClueIds.filter((id) => evidenceIds.includes(id)).length;
-      const teamScore = teamSolved
-        ? Math.min(100, Math.round((50 + teamCore * 8) * CaseEngine.difficulties[hostCase.difficulty].multiplier))
-        : 0;
-      report.teamSolved = teamSolved;
-      report.teamScore = teamScore;
-      results.forEach((result) => { result.score = teamScore; });
-    }
-    return report;
-  }
-
   async function handleAction(action, target) {
     const id = target.dataset.id;
     if (action === "new-case") return openNewCaseModal();
@@ -648,65 +529,6 @@
       setView("case");
       notify("Resumed " + record.title + ".");
     }
-    if (action === "create-room") {
-      try {
-        const name = document.getElementById("mp-name").value.trim() || "Detective";
-        const mode = document.getElementById("mp-mode").value;
-        const hostCase = CaseEngine.makeCase({ difficulty: "Intermediate" });
-        const room = await window.SelfHostedRooms.createRoom(CaseEngine.publicCase(hostCase), mode, name);
-        save.profile.name = name;
-        save.multiplayer.hostCase = hostCase;
-        save.multiplayer.room = room;
-        save.multiplayer.hostId = room.host_id;
-        save.multiplayer.code = room.code;
-        save.multiplayer.mode = room.mode;
-        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
-        persist();
-        watchRoom(room.code);
-        render();
-        notify("Room created. Share code " + room.code + " with your detectives.");
-      } catch (error) { console.error("Could not create multiplayer room.", error); notify(error.message || "Could not create room."); }
-    }
-    if (action === "join-room") {
-      const code = document.getElementById("join-code").value.trim().toUpperCase();
-      if (!/^[A-HJ-NP-Z2-9]{6}$/.test(code)) return notify("Enter a valid six-character room code.");
-      try { await loadRoom(code, document.getElementById("mp-name").value.trim() || save.profile.name); }
-      catch (error) { console.error("Could not join multiplayer room.", error); notify(error.message || "Could not join room."); }
-    }
-    if (action === "leave-room") {
-      if (remoteUnsubscribe) remoteUnsubscribe();
-      remoteUnsubscribe = null;
-      save.multiplayer.room = null;
-      save.multiplayer.code = "";
-      save.multiplayer.players = [];
-      save.multiplayer.hostCase = null;
-      persist();
-      render();
-      notify("You left the room. Your local cases remain saved.");
-    }
-    if (action === "start-room") {
-      try {
-        const room = await window.SelfHostedRooms.updateRoom(save.multiplayer.code, { status: "playing" });
-        save.multiplayer.room = room;
-        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
-        persist();
-        render();
-        notify("Investigation started.");
-      } catch (error) { console.error("Could not start room.", error); notify(error.message || "Only the room host can start the case."); }
-    }
-    if (action === "finish-room") {
-      try {
-        if (!save.multiplayer.hostCase) throw new Error("The host answer key is not available in this browser. The room cannot be scored safely.");
-        const players = await window.SelfHostedRooms.listPlayers(save.multiplayer.code);
-        const finalReport = scoreMultiplayer(save.multiplayer.hostCase, players, save.multiplayer.mode);
-        const room = await window.SelfHostedRooms.updateRoom(save.multiplayer.code, { status: "finished", final_report: finalReport });
-        save.multiplayer.room = room;
-        save.multiplayer.players = players;
-        persist();
-        render();
-        notify("Case closed. The leaderboard is ready.");
-      } catch (error) { console.error("Could not finish room.", error); notify(error.message || "Could not close the room."); }
-    }
   }
 
   document.addEventListener("click", (event) => {
@@ -742,22 +564,6 @@
       if (!save.currentCase.state.collected.length) return notify("Collect evidence before submitting your accusation.");
       submitAccusation(event.target);
     }
-    if (event.target.id === "mp-accusation") {
-      event.preventDefault();
-      const formData = new FormData(event.target);
-      const accusation = {
-        accusedId: String(formData.get("accused")),
-        evidenceIds: formData.getAll("evidence").map(String),
-        reasoning: String(formData.get("reasoning")),
-        hintsUsed: 0
-      };
-      if (!accusation.accusedId) return notify("Select a suspect before submitting.");
-      window.SelfHostedRooms.submitAccusation(save.multiplayer.code, accusation).then(() => {
-        notify("Your private accusation was submitted.");
-        return window.SelfHostedRooms.listPlayers(save.multiplayer.code);
-      }).then((players) => { save.multiplayer.players = players; persist(); render(); })
-        .catch((error) => { console.error("Could not submit accusation.", error); notify(error.message || "Could not submit accusation."); });
-    }
   });
 
   document.addEventListener("keydown", (event) => {
@@ -792,7 +598,6 @@
       save.profile.name = name.slice(0, 24);
       persist();
       modal.close();
-      if (activeView === "multiplayer") render();
       notify("Detective profile updated.");
     }
   });
@@ -802,27 +607,4 @@
   updateProfile();
   persist();
   render();
-  if (save.multiplayer.code) {
-    (async () => {
-      try {
-        const room = await window.SelfHostedRooms.joinRoom(save.multiplayer.code, save.profile.name);
-        save.multiplayer.room = room;
-        save.multiplayer.hostId = room.host_id;
-        save.multiplayer.mode = room.mode;
-        save.multiplayer.players = await window.SelfHostedRooms.listPlayers(room.code);
-        persist();
-        watchRoom(room.code);
-        if (activeView === "multiplayer") render();
-      } catch (error) {
-        console.error("Could not restore multiplayer room.", error);
-        save.multiplayer.room = null;
-        save.multiplayer.code = "";
-        save.multiplayer.hostId = "";
-        save.multiplayer.hostCase = null;
-        save.multiplayer.players = [];
-        persist();
-        notify("Your previous multiplayer room is no longer available. Create or join another room.");
-      }
-    })();
-  }
 })();

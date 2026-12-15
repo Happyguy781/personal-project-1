@@ -1,7 +1,7 @@
 "use strict";
 
 const assert = require("node:assert/strict");
-const { categories, makeCase, publicCase, seededRandom, validateCase } = require("../src/case-engine.js");
+const { categories, makeCase, seededRandom, validateCase } = require("../src/case-engine.js");
 
 const cases = [];
 for (let index = 0; index < 500; index++) {
@@ -17,11 +17,6 @@ for (let index = 0; index < 500; index++) {
     assert.ok(clue, "each primary clue exists");
     assert.ok(clue.detail.includes(culprit), "each primary clue supports the correct suspect");
   }
-  const answerStripped = publicCase(generated);
-  assert.equal(Object.hasOwn(answerStripped, "solution"), false);
-  assert.equal(Object.hasOwn(answerStripped, "culpritId"), false);
-  assert.equal(answerStripped.clues.some((clue) => Object.hasOwn(clue, "importance")), false);
-  assert.equal(answerStripped.suspects.some((suspect) => Object.hasOwn(suspect, "redHerring")), false);
   cases.push(generated);
 }
 
@@ -45,4 +40,4 @@ assert.deepEqual(
   "seeded daily cases are reproducible"
 );
 
-console.log("Passed: 500 generated cases are solvable, varied, and keep the answer key out of the public case.");
+console.log("Passed: 500 generated cases are solvable, varied, and reproducible.");

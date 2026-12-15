@@ -248,27 +248,6 @@
     };
   }
 
-  function publicCase(caseFile) {
-    return {
-      id: caseFile.id,
-      title: caseFile.title,
-      category: caseFile.category,
-      difficulty: caseFile.difficulty,
-      location: caseFile.location,
-      item: caseFile.item,
-      story: caseFile.story,
-      suspects: caseFile.suspects.map((suspect) => ({
-        id: suspect.id, name: suspect.name, role: suspect.role, personality: suspect.personality,
-        background: suspect.background, motive: suspect.motive, alibi: suspect.alibi,
-        interview: suspect.interview, interviewClue: suspect.interviewClue
-      })),
-      clues: caseFile.clues.map((clue) => ({
-        id: clue.id, title: clue.title, type: clue.type, location: clue.location, detail: clue.detail
-      })),
-      hints: caseFile.hints
-    };
-  }
-
   function seededRandom(seed) {
     let value = 2166136261;
     for (let i = 0; i < String(seed).length; i++) {
@@ -295,7 +274,7 @@
     return { valid: errors.length === 0, errors };
   }
 
-  const api = { categories, difficulties, rankNames, makeCase, publicCase, seededRandom, validateCase, escapeHtml };
+  const api = { categories, difficulties, rankNames, makeCase, seededRandom, validateCase, escapeHtml };
   root.CaseEngine = api;
   if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof globalThis !== "undefined" ? globalThis : this);
