@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111313">
+  <meta name="description" content="CASE CLOSED — a replayable detective mystery game.">
+  <meta name="robots" content="index, follow">
+  <meta property="og:title" content="CASE CLOSED — Detective Bureau">
+  <meta property="og:description" content="Collect evidence, interview suspects, and solve procedurally generated detective mysteries.">
+  <meta property="og:type" content="website">
+  <meta name="twitter:card" content="summary">
+  <title>CASE CLOSED — Detective Bureau</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=DM+Sans:wght@400;500;600;700&family=Playfair+Display:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script defer src="src/case-engine.js"></script>
+  <script defer src="src/supabase-rooms.js"></script>
+  <script defer src="src/app.js"></script>
+</head>
+<body>
+  <noscript>
+    <p style="margin:20px;padding:16px;border:1px solid #c9a96e;background:#181b1a;color:#e8e9e3">
+      CASE CLOSED requires JavaScript to run the investigation.
+    </p>
+  </noscript>
+  <div class="app-shell">
+    <aside class="sidebar">
+      <a class="brand" href="#" aria-label="CASE CLOSED home">
+        <span class="brand-mark">CC</span>
+        <span class="brand-name">CASE <b>CLOSED</b><small>DETECTIVE BUREAU</small></span>
+      </a>
+      <div class="sidebar-rule"></div>
+      <p class="side-label">YOUR DESK</p>
+      <nav class="main-nav" aria-label="Investigation sections">
+        <button class="nav-link active" data-view="case"><span class="nav-icon">⌕</span> Active case <span class="nav-count" id="nav-case-count">01</span></button>
+        <button class="nav-link" data-view="evidence"><span class="nav-icon">◈</span> Evidence board</button>
+        <button class="nav-link" data-view="suspects"><span class="nav-icon">♙</span> Suspects</button>
+        <button class="nav-link" data-view="notebook"><span class="nav-icon">▤</span> Detective's notes</button>
+        <button class="nav-link" data-view="records"><span class="nav-icon">◷</span> Case records</button>
+        <button class="nav-link" data-view="multiplayer"><span class="nav-icon">♧</span> Multiplayer <span class="live-dot"></span></button>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="rank-card">
+          <div class="rank-top"><span class="rank-emblem">✦</span><span id="rank-label">Rookie</span><span class="rank-level" id="rank-level">LV 01</span></div>
+          <div class="xp-track"><span id="xp-progress"></span></div>
+          <p><span id="xp-count">0</span> XP <span class="xp-next" id="xp-next">/ 100 to next rank</span></p>
+        </div>
+        <button class="profile-button" id="profile-button">
+          <span class="avatar" id="avatar-initials">DC</span>
+          <span class="profile-name"><b id="detective-name">Detective</b><small>FIELD AGENT</small></span>
+          <span class="profile-menu">···</span>
+        </button>
+      </div>
+    </aside>
+
+    <main class="main-area">
+      <header class="topbar">
+        <div class="breadcrumb"><span>DETECTIVE BUREAU</span><i>/</i><b id="topbar-section">ACTIVE CASE</b></div>
+        <div class="top-actions">
+          <div class="today-chip"><span class="today-dot"></span><span id="today-label">DAILY CASE</span></div>
+          <button class="icon-button" id="help-button" aria-label="How to play" title="How to play">?</button>
+        </div>
+      </header>
+      <div class="content" id="app-content" aria-live="polite"></div>
+      <footer class="footer"><span>CASE CLOSED <i>•</i> THE TRUTH IS IN THE DETAILS</span><span id="save-status">PROGRESS SAVES AUTOMATICALLY</span></footer>
+    </main>
+  </div>
+
+  <dialog id="modal" class="modal">
+    <form method="dialog" class="modal-inner">
+      <button class="modal-close" aria-label="Close">×</button>
+      <div id="modal-content"></div>
+    </form>
+  </dialog>
+</body>
+</html>
