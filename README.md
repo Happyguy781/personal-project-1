@@ -16,14 +16,15 @@ Open `index.html` in a modern browser. For the smoothest local setup, serve the 
 
 ## Multiplayer setup
 
-Online rooms are optional and require a Supabase project:
+Online rooms are optional and require a Firebase project:
 
-1. In Supabase, enable **Anonymous Sign-Ins** under Authentication providers.
-2. Run [`supabase-schema.sql`](./supabase-schema.sql) once in the project's SQL Editor.
-3. In the game's Multiplayer section, enter the project URL and anon public key on each detective's browser.
-4. Create a room and share its six-character code. The host starts the shared case and reveals the leaderboard when ready.
+1. Create a Firebase project and register a web app.
+2. In Authentication, enable the **Anonymous** sign-in provider.
+3. Create a Cloud Firestore database and publish [`firestore.rules`](./firestore.rules) in its Rules tab.
+4. In the game's Multiplayer section, enter the web app's API key, auth domain, project ID, and app ID on each detective's browser.
+5. Create a room and share its six-character code. The host starts the shared case and reveals the leaderboard when ready.
 
-The room payload contains the public case only, never the generated answer key. In cooperative mode, the team is scored on its combined clues and whether any teammate identifies the culprit. In competitive mode, each submitted accusation is scored individually. Supabase credentials are saved only in the current browser; use only the project's anon public key, never a service-role key.
+The room payload contains the public case only, never the generated answer key. In cooperative mode, the team is scored on its combined clues and whether any teammate identifies the culprit. In competitive mode, each submitted accusation is scored individually. Firebase web app configuration is public client configuration, not a server credential; Firestore access is controlled by the published security rules.
 
 ## Tests
 
@@ -39,7 +40,5 @@ The test generates 500 seeded cases and verifies solvability invariants, clue su
 
 CASE CLOSED is a static application. Deploy the repository root to any HTTPS static host, with `index.html` as the entry page. No build output or server-side environment variables are required.
 
-- Use HTTPS for browser storage, Supabase anonymous authentication, and CDN resources.
-- Do not publish a Supabase service-role key. The multiplayer setup accepts only the project's anon/publishable key.
-- Supply a unique domain in the Supabase Authentication URL configuration if authentication redirects are restricted.
+- Use HTTPS for browser storage, Firebase anonymous authentication, and CDN resources.
 - Run the test command above before every release.
